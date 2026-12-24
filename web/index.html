@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Nuestra carta</title><link rel="stylesheet" href="estilo.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script></head><body>
+<header id="titulo">Nuestra carta</header>
+<main id="app">Cargando…</main>
+<script>
+const token = new URLSearchParams(location.search).get("t");
+const carrito = {};
+let platos = [], aviso = "", enviando = false;
+
+async function cargar() {
+  const m = await db.rpc("mesa_de", { p_token: token || "" });
+  const p = await db.from("platos").select("*").order("categoria").order("id");
+  if (m.error || p.error) return $("app").textContent = "Sin conexión. Avisa al mozo.";
+  if (!m.data) return $("app").textContent = "Escanea el código QR de tu mesa.";
+  $("titulo").textContent = "Nuestra carta · Mesa " + m.data;
+  platos = p.data;
+  for (const id in carrito) if (!platos.some(x => x.id == id && x.disponible)) delete carrito[id];
+  pintar();
+}
+
+const items = () => Object.entries(carrito).map(([id, c]) => ({ id: +id, cantidad: c.cant, nota: c.nota }));
+
+function pintar() {
+  let h = aviso ? `<div class="card">${esc(aviso)}</div>` : "", cat = "";
+  for (const p of platos) {
+    if (p.categoria !== cat) h += `<h2>${esc(cat = p.categoria)}</h2>`;
+    const c = carrito[p.id];
+    h += `<div class="card"><div class="fila"><div><b>${esc(p.nombre)}</b><br>${soles(p.precio)}</div>
+      ${p.disponible ? `<div class="fila">
+        ${c ? `<button class="sec" onclick="cambiar(${p.id},-1)">−</button><b>${c.cant}</b>` : ""}
+        <button onclick="cambiar(${p.id},1)">+</button></div>` : "<i>Agotado</i>"}</div>
+      ${c ? `<input maxlength="80" placeholder="Nota (ej. sin cebolla)" value="${esc(c.nota)}" oninput="carrito[${p.id}].nota=this.value">` : ""}</div>`;
+  }
+  const total = platos.reduce((s, p) => s + (carrito[p.id]?.cant || 0) * p.precio, 0);
+  h += `<div class="card fila"><b>Total: ${soles(total)}</b>
+    <button onclick="enviar()" ${items().length && !enviando ? "" : "disabled"}>Enviar pedido</button></div>`;
+  $("app").innerHTML = h;
+}
+
+function cambiar(id, d) {
+  const c = carrito[id] || { cant: 0, nota: "" };
+  c.cant = Math.min(20, c.cant + d);
+  if (c.cant > 0) carrito[id] = c; else delete carrito[id];
+  aviso = ""; pintar();
+}
+
+async function enviar() {
+  enviando = true; pintar();
+  const { data, error } = await db.rpc("crear_pedido", { p_token: token, p_items: items() });
+  enviando = false;
+  if (error) aviso = "No se envió: " + error.message;
+  else {
+    for (const k in carrito) delete carrito[k];
+    aviso = `✅ Pedido #${data} enviado. El mozo lo confirmará.`;
+  }
+  await cargar();
+  scrollTo(0, 0);
+}
+cargar();
+// Refresca la carta sin interrumpir a quien está escribiendo una nota
+setInterval(() => { if (!enviando && document.activeElement.tagName !== "INPUT") cargar(); }, 20000);
+</script></body></html>

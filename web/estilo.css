@@ -1,0 +1,18 @@
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,sans-serif;background:#f6f3ee;color:#222}
+header{background:#7a1f1f;color:#fff;padding:12px 16px;font-weight:700;position:sticky;top:0}
+main{max-width:640px;margin:auto;padding:16px 16px 40px}
+h2{font-size:1.05rem;margin:20px 0 8px}
+.card{background:#fff;border-radius:12px;padding:12px;margin-bottom:10px;box-shadow:0 1px 3px #0002}
+.fila{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+button{border:0;border-radius:8px;padding:9px 14px;background:#7a1f1f;color:#fff;font-size:1rem}
+button.sec{background:#ddd;color:#222}
+button:disabled{opacity:.4}
+input{width:100%;padding:8px;border:1px solid #ccc;border-radius:8px;margin-top:8px;font-size:1rem}
+#ticket{display:none}
+@media print{
+  @page{margin:0}
+  body{background:#fff}
+  header,main{display:none}
+  #ticket{display:block;width:72mm;padding:3mm;font:13px/1.4 monospace;color:#000;overflow-wrap:break-word}
+}

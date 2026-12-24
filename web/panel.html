@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Panel del restaurante</title><link rel="stylesheet" href="estilo.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script></head><body>
+<header>Panel del restaurante</header>
+<main>
+  <form id="login" class="card">
+    <input id="correo" type="email" placeholder="Correo" required>
+    <input id="clave" type="password" placeholder="Contraseña" required>
+    <p><button>Entrar</button></p>
+  </form>
+  <div id="panel" hidden>
+    <div class="card fila">
+      <label><input type="checkbox" id="cocina" style="width:auto"> Esta PC imprime en cocina</label>
+      <a href="mesas.html">Mesas y QR</a>
+    </div>
+    <div id="estado"></div>
+    <h2>Pedidos de hoy</h2><div id="lista"></div>
+    <h2>Carta</h2>
+    <form id="editor" class="card">
+      <b id="modo">Nuevo plato</b>
+      <input id="categoria" placeholder="Categoría (ej. Fondos)" maxlength="40" required>
+      <input id="nombre" placeholder="Nombre del plato" maxlength="60" required>
+      <input id="monto" type="number" min="0" step="0.10" placeholder="Precio en soles" required>
+      <p><button>Guardar</button> <button type="button" class="sec" onclick="limpiar()">Cancelar</button></p>
+    </form>
+    <div id="carta"></div>
+  </div>
+</main>
+<div id="ticket"></div>
+<script>
+let pedidos = [], ocupado = false;
+const hora = f => new Date(f).toLocaleTimeString("es-PE", { hour: "2-digit", minute: "2-digit" });
+$("cocina").checked = localStorage.getItem("cocina") === "1";
+$("cocina").onchange = e => localStorage.setItem("cocina", e.target.checked ? "1" : "0");
+
+$("login").onsubmit = async e => {
+  e.preventDefault();
+  const { error } = await db.auth.signInWithPassword({ email: $("correo").value, password: $("clave").value });
+  if (error) alert("No se pudo entrar: " + error.message); else iniciar();
+};
+
+async function iniciar() {
+  const { data } = await db.rpc("es_personal");
+  if (!data) return alert("Este usuario no está autorizado como personal.");
+  $("login").hidden = true; $("panel").hidden = false;
+  await carta(); ciclo();
+}
+
+async function ciclo() {
+  try { await actualizar(); } catch (e) { $("estado").textContent = "⚠️ Sin conexión"; }
+  setTimeout(ciclo, 4000);
+}
+
+async function actualizar() {
+  const hoy = new Date(); hoy.setHours(0, 0, 0, 0);
+  const { data, error } = await db.from("pedidos").select("*, detalle(*)")
+    .gte("creado", hoy.toISOString()).order("id", { ascending: false });
+  if (error) throw error;
+  $("estado").textContent = "";
+  pedidos = data;
+  $("lista").innerHTML = data.map(p => `<div class="card">
+    <div class="fila"><b>#${p.id} · Mesa ${p.mesa}</b><span>${hora(p.creado)} · ${p.estado}${p.impreso ? " · impreso" : ""}</span></div>
+    <ul>${p.detalle.map(i => `<li>${i.cantidad} × ${esc(i.nombre)}${i.nota ? ` <i>(${esc(i.nota)})</i>` : ""}</li>`).join("")}</ul>
+    <div class="fila"><b>${soles(p.total)}</b><div class="fila">
+    ${p.estado === "nuevo" ? `<button class="sec" onclick="marcar(${p.id},{estado:'anulado'})">Anular</button>
+      <button onclick="marcar(${p.id},{estado:'confirmado'})">Confirmar</button>` : ""}
+    ${p.estado === "confirmado" && p.impreso ? `<button class="sec" onclick="marcar(${p.id},{impreso:false})">Reimprimir</button>` : ""}
+    </div></div></div>`).join("") || "<p>Aún no hay pedidos.</p>";
+  if ($("cocina").checked) await imprimirPendientes();
+}
+
+async function marcar(id, cambios) {
+  const { error } = await db.from("pedidos").update(cambios).eq("id", id);
+  if (error) alert(error.message);
+  await actualizar();
+}
+
+async function imprimirPendientes() {
+  if (ocupado) return;
+  ocupado = true;
+  for (const p of [...pedidos].reverse().filter(x => x.estado === "confirmado" && !x.impreso)) {
+    // Primero lo reserva, para que dos PCs no impriman el mismo pedido
+    const { data } = await db.from("pedidos").update({ impreso: true }).eq("id", p.id).eq("impreso", false).select();
+    if (!data?.length) continue;
+    $("ticket").innerHTML = `<div style="text-align:center"><b>COCINA</b><br>
+      <b style="font-size:22px">MESA ${p.mesa}</b><br>Pedido #${p.id} · ${hora(p.creado)}</div><hr>
+      ${p.detalle.map(i => `<div><b>${i.cantidad} x ${esc(i.nombre)}</b>${i.nota ? `<br>&nbsp;&nbsp;>> ${esc(i.nota)}` : ""}</div>`).join("")}<hr>`;
+    window.print();
+    await new Promise(r => setTimeout(r, 1500));
+  }
+  ocupado = false;
+}
+
+let platos = [], editando = null;
+async function carta() {
+  const { data, error } = await db.from("platos").select("*").order("categoria").order("id");
+  if (error) return alert(error.message);
+  platos = data;
+  $("carta").innerHTML = data.map(p => `<div class="card fila"><span><small>${esc(p.categoria)}</small><br>${esc(p.nombre)} · ${soles(p.precio)}</span>
+    <span><button class="sec" onclick="editar(${p.id})">Editar</button>
+    <button class="sec" onclick="borrar(${p.id})">Eliminar</button>
+    <button onclick="disponible(${p.id},${!p.disponible})">${p.disponible ? "Marcar agotado" : "Activar"}</button></span></div>`).join("");
+}
+async function guardarCambio(consulta) {
+  const { error } = await consulta;
+  if (error) alert(error.message);
+  await carta();
+  return !error;
+}
+function limpiar() { editando = null; $("editor").reset(); $("modo").textContent = "Nuevo plato"; }
+function editar(id) {
+  const p = platos.find(x => x.id === id);
+  editando = id;
+  $("modo").textContent = "Editando: " + p.nombre;
+  $("categoria").value = p.categoria; $("nombre").value = p.nombre; $("monto").value = p.precio;
+  $("editor").scrollIntoView();
+}
+function borrar(id) {
+  if (!confirm("¿Eliminar este plato de la carta?")) return;
+  if (editando === id) limpiar();
+  guardarCambio(db.from("platos").delete().eq("id", id));
+}
+function disponible(id, v) { guardarCambio(db.from("platos").update({ disponible: v }).eq("id", id)); }
+$("editor").onsubmit = async e => {
+  e.preventDefault();
+  const fila = { categoria: $("categoria").value.trim(), nombre: $("nombre").value.trim(), precio: +$("monto").value };
+  const consulta = editando ? db.from("platos").update(fila).eq("id", editando) : db.from("platos").insert(fila);
+  if (await guardarCambio(consulta)) limpiar();
+};
+db.auth.getSession().then(({ data }) => { if (data.session) iniciar(); });
+</script></body></html>

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mesas y QR</title><link rel="stylesheet" href="estilo.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="config.js"></script></head><body>
+<style>
+#mesas{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px}
+#mesas .card{text-align:center}
+#mesas img,#mesas canvas{max-width:100%;margin:8px auto}
+@media print{header,main{display:block}header,#barra,#mesas button{display:none}#mesas{grid-template-columns:repeat(2,1fr)}#mesas .card{break-inside:avoid;box-shadow:none;border:1px dashed #000}}
+</style>
+<header>Simulador de mesas</header>
+<main>
+  <div id="barra" class="fila"><a href="panel.html">← Volver al panel</a><button onclick="print()">Imprimir QR</button></div>
+  <p id="aviso"></p>
+  <div id="mesas"></div>
+</main>
+<script>
+(async () => {
+  const { data, error } = await db.from("mesas").select("*").order("numero");
+  if (error || !data.length) return $("aviso").innerHTML = 'Primero <a href="panel.html">inicia sesión en el panel</a>.';
+  for (const m of data) {
+    const url = new URL("index.html", location.href);
+    url.searchParams.set("t", m.token);
+    const c = document.createElement("div");
+    c.className = "card";
+    c.innerHTML = `<b>Mesa ${m.numero}</b><div></div><button>Simular cliente</button>`;
+    new QRCode(c.querySelector("div"), { text: url.href, width: 160, height: 160 });
+    c.querySelector("button").onclick = () => open(url.href, "_blank");
+    $("mesas").append(c);
+  }
+})();
+</script></body></html>
