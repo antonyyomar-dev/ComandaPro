@@ -24,6 +24,7 @@
       <input id="categoria" placeholder="Categoría (ej. Fondos)" maxlength="40" required>
       <input id="nombre" placeholder="Nombre del plato" maxlength="60" required>
       <input id="monto" type="number" min="0" step="0.10" placeholder="Precio en soles" required>
+      <input id="minutos" type="number" min="1" max="180" step="1" placeholder="Minutos de preparación" required>
       <p><button>Guardar</button> <button type="button" class="sec" onclick="limpiar()">Cancelar</button></p>
     </form>
     <div id="carta"></div>
@@ -115,7 +116,7 @@ function editar(id) {
   const p = platos.find(x => x.id === id);
   editando = id;
   $("modo").textContent = "Editando: " + p.nombre;
-  $("categoria").value = p.categoria; $("nombre").value = p.nombre; $("monto").value = p.precio;
+  $("categoria").value = p.categoria; $("nombre").value = p.nombre; $("monto").value = p.precio; $("minutos").value = p.minutos;
   $("editor").scrollIntoView();
 }
 function borrar(id) {
@@ -126,7 +127,7 @@ function borrar(id) {
 function disponible(id, v) { guardarCambio(db.from("platos").update({ disponible: v }).eq("id", id)); }
 $("editor").onsubmit = async e => {
   e.preventDefault();
-  const fila = { categoria: $("categoria").value.trim(), nombre: $("nombre").value.trim(), precio: +$("monto").value };
+  const fila = { categoria: $("categoria").value.trim(), nombre: $("nombre").value.trim(), precio: +$("monto").value, minutos: +$("minutos").value };
   const consulta = editando ? db.from("platos").update(fila).eq("id", editando) : db.from("platos").insert(fila);
   if (await guardarCambio(consulta)) limpiar();
 };
