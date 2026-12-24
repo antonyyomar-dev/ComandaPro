@@ -5,7 +5,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js"></script></head><body>
 <header id="titulo">Nuestra carta</header>
-<main id="app">Cargando…</main>
+<main><div id="mis"></div><div id="app">Cargando…</div></main>
 <script>
 const token = new URLSearchParams(location.search).get("t");
 const carrito = {};
@@ -55,11 +55,30 @@ async function enviar() {
   if (error) aviso = "No se envió: " + error.message;
   else {
     for (const k in carrito) delete carrito[k];
-    aviso = `✅ Pedido #${data} enviado. El mozo lo confirmará.`;
+    misIds.push(data);
+    try { localStorage.setItem(claveIds, JSON.stringify(misIds)); } catch {}
+    aviso = "";
+    await seguimiento();
   }
   await cargar();
   scrollTo(0, 0);
 }
+const claveIds = "mis_pedidos_" + token;
+let misIds = [];
+try { misIds = JSON.parse(localStorage.getItem(claveIds)) || []; } catch {}
+
+async function seguimiento() {
+  if (!misIds.length) return;
+  const { data, error } = await db.rpc("estado_pedidos", { p_token: token, p_ids: misIds });
+  if (error) return;
+  $("mis").innerHTML = data.map(p => {
+    const titulo = { nuevo: "⏳ Pedido enviado, esperando confirmación", confirmado: "✅ Pedido confirmado", anulado: "❌ Pedido anulado. Llama al mozo" }[p.estado];
+    const tiempo = p.estado !== "confirmado" ? "" : p.restante > 0 ? `<br>Llega en aprox. <b>${p.restante} min</b>` : "<br>Debe estar por llegar";
+    return `<div class="card"><b>${titulo}</b><br>Pedido #${p.id}${tiempo}${p.estado === "anulado" ? "" : `<br>Total: <b>${soles(p.total)}</b>`}</div>`;
+  }).join("");
+}
+seguimiento();
+setInterval(seguimiento, 5000);
 cargar();
 // Refresca la carta sin interrumpir a quien está escribiendo una nota
 setInterval(() => { if (!enviando && document.activeElement.tagName !== "INPUT") cargar(); }, 20000);
