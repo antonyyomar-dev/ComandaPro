@@ -38,3 +38,6 @@ nav button.activo{background:#7a1f1f;color:#fff}
 .mesa.pag{border-color:#1e8e3e;background:#e6f6ea}
 .estado-mesa{font-size:1.2rem;font-weight:700}
 #qrpago{display:flex;justify-content:center;margin:10px 0}
+.check{width:84px;height:84px;margin:0 auto 8px;border-radius:50%;background:#1e8e3e;color:#fff;font-size:52px;line-height:84px;animation:salta .4s ease-out}
+.centro{text-align:center}
+@keyframes salta{from{transform:scale(.3)}70%{transform:scale(1.1)}to{transform:scale(1)}}
