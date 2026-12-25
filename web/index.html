@@ -153,10 +153,11 @@ async function avisar(metodo) {
   const { error } = await db.rpc("avisar_pago", { p_token: token, p_ids: ids, p_metodo: metodo, p_nombre: nombre });
   cerrar();
   if (error) return alert("No se pudo avisar. Llama al mozo.");
-  await seguimiento();
   modal(`<b>${metodo === "yape" ? "🕒 Estamos verificando tu pago" : "💵 Te esperamos en caja"}</b>
     <p>${metodo === "yape" ? "Caja lo revisará y aquí verás cuando quede confirmado." : "Indica tu número de mesa al pagar."}</p>
     <button onclick="cerrar()">Aceptar</button>`);
+  // Se consulta después de mostrar la espera: si ya se confirmó, el check la reemplaza
+  await seguimiento();
 }
 function aceptar() { cerrar(); vista = "pedidos"; pintar(); }
 function nuevo() { cerrar(); carrito = {}; editando = null; aviso = ""; vista = "carta"; pintar(); scrollTo(0, 0); }
