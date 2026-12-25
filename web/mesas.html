@@ -20,7 +20,7 @@
 <script>
 (async () => {
   const { data, error } = await db.from("mesas").select("*").order("numero");
-  if (error || !data.length) return $("aviso").innerHTML = 'Primero <a href="panel.html">inicia sesión en el panel</a>.';
+  if (error || !data.length) return $("aviso").innerHTML = 'Primero <a href="panel.html">inicia sesión como administrador</a>.';
   for (const m of data) {
     const url = new URL("index.html", location.href);
     url.searchParams.set("t", m.token);

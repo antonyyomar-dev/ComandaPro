@@ -16,3 +16,11 @@ input{width:100%;padding:8px;border:1px solid #ccc;border-radius:8px;margin-top:
   header,main{display:none}
   #ticket{display:block;width:72mm;padding:3mm;font:13px/1.4 monospace;color:#000;overflow-wrap:break-word}
 }
+#modal{position:fixed;inset:0;background:#0009;display:flex;align-items:center;justify-content:center;padding:16px;z-index:10}
+#modal[hidden]{display:none}
+.vale{background:#fff;border-radius:12px;padding:16px;width:100%;max-width:360px;max-height:90vh;overflow:auto}
+.vale hr{border:0;border-top:2px dashed #bbb}
+.num{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-bottom:10px}
+.num .card{margin:0}.num b{font-size:1.4rem}
+select{padding:8px;border-radius:8px;font-size:1rem}
+[hidden]{display:none!important}

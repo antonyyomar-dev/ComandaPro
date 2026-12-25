@@ -1,6 +1,8 @@
 # Puesta en marcha
 
-Si ya habías ejecutado la versión anterior del SQL, ejecuta solo `actualizacion.sql`.
+Orden del SQL en un proyecto nuevo: `base-de-datos.sql`, autorizar al dueño (paso 4) y luego `actualizacion-2.sql`, `actualizacion-3.sql` y `actualizacion-4.sql`. Cada uno se ejecuta una sola vez.
+
+Roles: `admin` (todo), `mozo` (confirma y anula) y `cocina` (imprime). En la PC de cocina entra con el usuario de cocina.
 
 ## 1. Base de datos
 1. Crea un proyecto en https://supabase.com.

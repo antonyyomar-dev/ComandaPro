@@ -5,11 +5,25 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js"></script></head><body>
 <header id="titulo">Nuestra carta</header>
-<main><div id="mis"></div><div id="app">Cargando…</div></main>
+<main id="app">Cargando…</main>
+<div id="modal" hidden></div>
 <script>
 const token = new URLSearchParams(location.search).get("t");
-const carrito = {};
-let platos = [], aviso = "", enviando = false;
+const claveIds = "mis_pedidos_" + token;
+let platos = [], pedidos = [], carrito = {}, misIds = [];
+let vista = "carta", editando = null, enviando = false, abierto = null, aviso = "";
+try { misIds = JSON.parse(localStorage.getItem(claveIds)) || []; } catch {}
+
+const items = () => Object.entries(carrito).map(([id, c]) => ({ id: +id, cantidad: c.cant, nota: c.nota.trim() }));
+const lineas = l => l.map(i => `<div class="fila"><span>${i.cantidad} × ${esc(i.nombre)}${i.nota ? `<br><small>${esc(i.nota)}</small>` : ""}</span><span>${soles(i.cantidad * i.precio)}</span></div>`).join("");
+const titulos = { nuevo: "⏳ Esperando confirmación", confirmado: "✅ Pedido confirmado", anulado: "❌ Pedido anulado. Llama al mozo" };
+
+function vale(p) {
+  const tiempo = p.estado !== "confirmado" ? "" : p.restante > 0 ? `<p>Llega en aprox. <b>${p.restante} min</b></p>` : "<p>Debe estar por llegar</p>";
+  return `<b>${titulos[p.estado]}</b><br>Pedido #${p.id}<hr>${lineas(p.items || [])}<hr>
+    <div class="fila"><b>Total</b><b>${soles(p.total)}</b></div>${tiempo}
+    ${p.editable > 0 ? `<p><button class="sec" onclick="editar(${p.id})">Editar pedido (${p.editable} s)</button></p>` : ""}`;
+}
 
 async function cargar() {
   const m = await db.rpc("mesa_de", { p_token: token || "" });
@@ -18,14 +32,32 @@ async function cargar() {
   if (!m.data) return $("app").textContent = "Escanea el código QR de tu mesa.";
   $("titulo").textContent = "Nuestra carta · Mesa " + m.data;
   platos = p.data;
-  for (const id in carrito) if (!platos.some(x => x.id == id && x.disponible)) delete carrito[id];
+  for (const id in carrito) if (!platos.some(x => x.id == id && x.disponible)) { delete carrito[id]; aviso = "Un plato de tu pedido se agotó y lo quitamos."; }
+  await seguimiento();
+  if (pedidos.length) vista = "pedidos";
   pintar();
 }
 
-const items = () => Object.entries(carrito).map(([id, c]) => ({ id: +id, cantidad: c.cant, nota: c.nota }));
+async function seguimiento() {
+  if (!misIds.length) return;
+  const { data, error } = await db.rpc("estado_pedidos", { p_token: token, p_ids: misIds });
+  if (error) return;
+  const recien = data.find(p => p.estado === "confirmado" && pedidos.some(a => a.id === p.id && a.estado === "nuevo"));
+  pedidos = data;
+  if (recien && vista !== "carta") abierto = recien.id;
+  if (vista === "pedidos") pintar();
+  pintarModal();
+}
 
 function pintar() {
+  if (vista === "pedidos") {
+    $("app").innerHTML = (pedidos.map(p => `<div class="card">${vale(p)}</div>`).join("")) +
+      `<button onclick="nuevo()">Hacer otro pedido</button>`;
+    return;
+  }
   let h = aviso ? `<div class="card">${esc(aviso)}</div>` : "", cat = "";
+  if (editando) h += `<div class="card fila"><b>Editando pedido #${editando}</b><button class="sec" onclick="salir()">Cancelar</button></div>`;
+  else if (pedidos.length) h += `<p><button class="sec" onclick="salir()">← Ver mis pedidos</button></p>`;
   for (const p of platos) {
     if (p.categoria !== cat) h += `<h2>${esc(cat = p.categoria)}</h2>`;
     const c = carrito[p.id];
@@ -35,11 +67,12 @@ function pintar() {
         <button onclick="cambiar(${p.id},1)">+</button></div>` : "<i>Agotado</i>"}</div>
       ${c ? `<input maxlength="80" placeholder="Nota (ej. sin cebolla)" value="${esc(c.nota)}" oninput="carrito[${p.id}].nota=this.value">` : ""}</div>`;
   }
-  const total = platos.reduce((s, p) => s + (carrito[p.id]?.cant || 0) * p.precio, 0);
-  h += `<div class="card fila"><b>Total: ${soles(total)}</b>
-    <button onclick="enviar()" ${items().length && !enviando ? "" : "disabled"}>Enviar pedido</button></div>`;
+  h += `<div class="card fila"><b>Total: ${soles(total())}</b>
+    <button onclick="resumen()" ${items().length ? "" : "disabled"}>Ver resumen</button></div>`;
   $("app").innerHTML = h;
 }
+
+const total = () => platos.reduce((s, p) => s + (carrito[p.id]?.cant || 0) * p.precio, 0);
 
 function cambiar(id, d) {
   const c = carrito[id] || { cant: 0, nota: "" };
@@ -48,38 +81,59 @@ function cambiar(id, d) {
   aviso = ""; pintar();
 }
 
-async function enviar() {
-  enviando = true; pintar();
-  const { data, error } = await db.rpc("crear_pedido", { p_token: token, p_items: items() });
-  enviando = false;
-  if (error) aviso = "No se envió: " + error.message;
-  else {
-    for (const k in carrito) delete carrito[k];
-    misIds.push(data);
-    try { localStorage.setItem(claveIds, JSON.stringify(misIds)); } catch {}
-    aviso = "";
-    await seguimiento();
-  }
-  await cargar();
-  scrollTo(0, 0);
+function modal(html) { $("modal").innerHTML = `<div class="vale">${html}</div>`; $("modal").hidden = false; }
+function cerrar() { abierto = null; $("modal").hidden = true; }
+function pintarModal() {
+  const p = pedidos.find(x => x.id === abierto);
+  if (p) modal(vale(p) + `<div class="fila"><button class="sec" onclick="nuevo()">Hacer otro pedido</button><button onclick="aceptar()">Aceptar</button></div>`);
 }
-const claveIds = "mis_pedidos_" + token;
-let misIds = [];
-try { misIds = JSON.parse(localStorage.getItem(claveIds)) || []; } catch {}
+function aceptar() { cerrar(); vista = "pedidos"; pintar(); }
+function nuevo() { cerrar(); carrito = {}; editando = null; aviso = ""; vista = "carta"; pintar(); scrollTo(0, 0); }
+function salir() { carrito = {}; editando = null; aviso = ""; vista = "pedidos"; pintar(); }
 
-async function seguimiento() {
-  if (!misIds.length) return;
-  const { data, error } = await db.rpc("estado_pedidos", { p_token: token, p_ids: misIds });
-  if (error) return;
-  $("mis").innerHTML = data.map(p => {
-    const titulo = { nuevo: "⏳ Pedido enviado, esperando confirmación", confirmado: "✅ Pedido confirmado", anulado: "❌ Pedido anulado. Llama al mozo" }[p.estado];
-    const tiempo = p.estado !== "confirmado" ? "" : p.restante > 0 ? `<br>Llega en aprox. <b>${p.restante} min</b>` : "<br>Debe estar por llegar";
-    return `<div class="card"><b>${titulo}</b><br>Pedido #${p.id}${tiempo}${p.estado === "anulado" ? "" : `<br>Total: <b>${soles(p.total)}</b>`}</div>`;
-  }).join("");
+function resumen() {
+  const lista = items().map(i => ({ ...i, ...platos.find(p => p.id === i.id), cantidad: i.cantidad, nota: i.nota }));
+  modal(`<b>Resumen de tu pedido</b><hr>${lineas(lista)}<hr><div class="fila"><b>Total</b><b>${soles(total())}</b></div>
+    <p class="fila"><button class="sec" onclick="cerrar()">Seguir editando</button>
+    <button id="ok" onclick="enviar()">${editando ? "Guardar cambios" : "Enviar pedido"}</button></p>`);
 }
-seguimiento();
-setInterval(seguimiento, 5000);
+
+function editar(id) {
+  const p = pedidos.find(x => x.id === id);
+  cerrar(); carrito = {}; editando = id; aviso = "";
+  for (const i of p.items) {
+    if (platos.some(x => x.id === i.id && x.disponible)) carrito[i.id] = { cant: i.cantidad, nota: i.nota };
+    else aviso = "Un plato de tu pedido ya no está disponible.";
+  }
+  vista = "carta"; pintar(); scrollTo(0, 0);
+}
+
+async function enviar() {
+  if (enviando) return;
+  enviando = true; $("ok").disabled = true;
+  const { data, error } = editando
+    ? await db.rpc("editar_pedido", { p_token: token, p_id: editando, p_items: items() })
+    : await db.rpc("crear_pedido", { p_token: token, p_items: items() });
+  enviando = false; cerrar();
+  if (error) { aviso = "No se envió: " + error.message; pintar(); scrollTo(0, 0); return; }
+  const id = editando || data;
+  if (!editando) {
+    misIds.push(id);
+    try { localStorage.setItem(claveIds, JSON.stringify(misIds)); } catch {}
+  }
+  carrito = {}; editando = null; aviso = ""; vista = "pedidos"; abierto = id;
+  await seguimiento(); pintar();
+}
+
 cargar();
-// Refresca la carta sin interrumpir a quien está escribiendo una nota
-setInterval(() => { if (!enviando && document.activeElement.tagName !== "INPUT") cargar(); }, 20000);
+setInterval(seguimiento, 5000);
+// Refresca la carta sin interrumpir a quien está escribiendo
+setInterval(() => { if (vista === "carta" && $("modal").hidden && document.activeElement.tagName !== "INPUT") cargar2(); }, 20000);
+async function cargar2() {
+  const { data } = await db.from("platos").select("*").order("categoria").order("id");
+  if (!data) return;
+  platos = data;
+  for (const id in carrito) if (!platos.some(x => x.id == id && x.disponible)) { delete carrito[id]; aviso = "Un plato de tu pedido se agotó y lo quitamos."; }
+  pintar();
+}
 </script></body></html>

@@ -4,20 +4,33 @@
 <title>Panel del restaurante</title><link rel="stylesheet" href="estilo.css">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js"></script></head><body>
-<header>Panel del restaurante</header>
+<header id="titulo">Panel del restaurante</header>
 <main>
   <form id="login" class="card">
+    <b>Ingreso del personal</b>
     <input id="correo" type="email" placeholder="Correo" required>
     <input id="clave" type="password" placeholder="Contraseña" required>
     <p><button>Entrar</button></p>
   </form>
   <div id="panel" hidden>
     <div class="card fila">
-      <label><input type="checkbox" id="cocina" style="width:auto"> Esta PC imprime en cocina</label>
-      <a href="mesas.html">Mesas y QR</a>
+      <button class="sec" onclick="salir()">Salir</button>
+      <label id="imprime"><input type="checkbox" id="cocina" style="width:auto"> Esta PC imprime en cocina</label>
+      <a id="qr" href="mesas.html">Mesas y QR</a>
     </div>
     <div id="estado"></div>
-    <h2>Pedidos de hoy</h2><div id="lista"></div>
+    <div id="adminReporte">
+    <h2>Reporte del día</h2>
+    <div class="card fila">
+      <input type="date" id="fecha" style="width:auto;margin:0">
+      <button class="sec" onclick="descargar()">Descargar Excel (CSV)</button>
+    </div>
+    <div id="reporte"></div>
+    </div>
+    <h2>Pedidos</h2>
+    <p id="filtros"><select id="filtro"><option value="">Todos</option><option value="nuevo">Nuevos</option><option value="confirmado">Confirmados</option><option value="anulado">Anulados</option></select></p>
+    <div id="lista"></div>
+    <div id="adminCarta">
     <h2>Carta</h2>
     <form id="editor" class="card">
       <b id="modo">Nuevo plato</b>
@@ -28,11 +41,13 @@
       <p><button>Guardar</button> <button type="button" class="sec" onclick="limpiar()">Cancelar</button></p>
     </form>
     <div id="carta"></div>
+    </div>
   </div>
 </main>
 <div id="ticket"></div>
 <script>
-let pedidos = [], ocupado = false;
+let pedidos = [], ocupado = false, rol = null;
+const nombres = { admin: "Administrador", mozo: "Mozo", cocina: "Cocina" };
 const hora = f => new Date(f).toLocaleTimeString("es-PE", { hour: "2-digit", minute: "2-digit" });
 $("cocina").checked = localStorage.getItem("cocina") === "1";
 $("cocina").onchange = e => localStorage.setItem("cocina", e.target.checked ? "1" : "0");
@@ -44,33 +59,88 @@ $("login").onsubmit = async e => {
 };
 
 async function iniciar() {
-  const { data } = await db.rpc("es_personal");
+  const { data, error } = await db.rpc("mi_rol");
+  if (error) return alert("No se pudo leer tu rol: " + error.message);
   if (!data) return alert("Este usuario no está autorizado como personal.");
+  rol = data;
+  $("titulo").textContent = "Panel · " + nombres[rol];
   $("login").hidden = true; $("panel").hidden = false;
-  await carta(); ciclo();
+  for (const id of ["adminReporte", "adminCarta", "qr"]) $(id).hidden = rol !== "admin";
+  $("filtros").hidden = rol === "cocina";
+  $("imprime").hidden = rol === "mozo";
+  if (rol === "mozo") $("cocina").checked = false;
+  if (rol === "admin") await carta();
+  ciclo();
 }
+async function salir() { await db.auth.signOut(); location.reload(); }
 
 async function ciclo() {
   try { await actualizar(); } catch (e) { $("estado").textContent = "⚠️ Sin conexión"; }
   setTimeout(ciclo, 4000);
 }
 
-async function actualizar() {
-  const hoy = new Date(); hoy.setHours(0, 0, 0, 0);
+const dia = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+$("fecha").value = dia(new Date());
+$("fecha").onchange = () => actualizar().catch(() => $("estado").textContent = "⚠️ Sin conexión");
+$("filtro").onchange = () => pintarPedidos();
+
+async function pedidosDe(fecha) {
+  const desde = new Date(fecha + "T00:00"), hasta = new Date(desde);
+  hasta.setDate(hasta.getDate() + 1);
   const { data, error } = await db.from("pedidos").select("*, detalle(*)")
-    .gte("creado", hoy.toISOString()).order("id", { ascending: false });
+    .gte("creado", desde.toISOString()).lt("creado", hasta.toISOString()).order("id", { ascending: false });
   if (error) throw error;
+  return data;
+}
+
+async function actualizar() {
+  if (rol !== "admin" || !$("fecha").value) $("fecha").value = dia(new Date());
+  pedidos = await pedidosDe($("fecha").value);
   $("estado").textContent = "";
-  pedidos = data;
-  $("lista").innerHTML = data.map(p => `<div class="card">
-    <div class="fila"><b>#${p.id} · Mesa ${p.mesa}</b><span>${hora(p.creado)} · ${p.estado}${p.impreso ? " · impreso" : ""}</span></div>
-    <ul>${p.detalle.map(i => `<li>${i.cantidad} × ${esc(i.nombre)}${i.nota ? ` <i>(${esc(i.nota)})</i>` : ""}</li>`).join("")}</ul>
-    <div class="fila"><b>${soles(p.total)}</b><div class="fila">
-    ${p.estado === "nuevo" ? `<button class="sec" onclick="marcar(${p.id},{estado:'anulado'})">Anular</button>
-      <button onclick="marcar(${p.id},{estado:'confirmado'})">Confirmar</button>` : ""}
-    ${p.estado === "confirmado" && p.impreso ? `<button class="sec" onclick="marcar(${p.id},{impreso:false})">Reimprimir</button>` : ""}
-    </div></div></div>`).join("") || "<p>Aún no hay pedidos.</p>";
+  pintarReporte(); pintarPedidos();
   if ($("cocina").checked) await imprimirPendientes();
+}
+
+function pintarPedidos() {
+  const ver = pedidos.filter(p => !$("filtro").value || p.estado === $("filtro").value);
+  $("lista").innerHTML = ver.map(p => `<div class="card">
+    <div class="fila"><b>#${p.id} · Mesa ${p.mesa}</b><span>${hora(p.creado)} · ${p.estado}${p.editado ? " · ✏️ editado" : ""}${p.impreso ? " · impreso" : ""}</span></div>
+    <ul>${p.detalle.map(i => `<li>${i.cantidad} × ${esc(i.nombre)}${i.nota ? ` <i>(${esc(i.nota)})</i>` : ""}</li>`).join("")}</ul>
+    <div class="fila"><b>${rol === "cocina" ? "" : soles(p.total)}</b><div class="fila">
+    ${p.estado === "nuevo" && rol !== "cocina" ? `<button class="sec" onclick="marcar(${p.id},{estado:'anulado'})">Anular</button>
+      <button onclick="marcar(${p.id},{estado:'confirmado'})">Confirmar</button>` : ""}
+    ${p.estado === "confirmado" && p.impreso && rol !== "mozo" ? `<button class="sec" onclick="marcar(${p.id},{impreso:false})">Reimprimir</button>` : ""}
+    </div></div></div>`).join("") || "<p>No hay pedidos.</p>";
+}
+
+function pintarReporte() {
+  const ok = pedidos.filter(p => p.estado === "confirmado");
+  const monto = ok.reduce((s, p) => s + Number(p.total), 0);
+  const platosVendidos = {};
+  for (const p of ok) for (const i of p.detalle) {
+    const r = platosVendidos[i.nombre] ||= { cant: 0, monto: 0 };
+    r.cant += i.cantidad; r.monto += i.cantidad * i.precio;
+  }
+  const dato = (t, v) => `<div class="card">${t}<br><b>${v}</b></div>`;
+  $("reporte").innerHTML = `<div class="num">
+    ${dato("Vendido", soles(monto))}${dato("Confirmados", ok.length)}
+    ${dato("Promedio por pedido", soles(ok.length ? monto / ok.length : 0))}
+    ${dato("Por confirmar", pedidos.filter(p => p.estado === "nuevo").length)}
+    ${dato("Anulados", pedidos.filter(p => p.estado === "anulado").length)}</div>
+    <div class="card"><b>Platos vendidos</b>${Object.entries(platosVendidos).sort((a, b) => b[1].cant - a[1].cant)
+      .map(([n, r]) => `<div class="fila"><span>${r.cant} × ${esc(n)}</span><span>${soles(r.monto)}</span></div>`).join("") || "<br>Sin ventas todavía."}</div>`;
+}
+
+function descargar() {
+  // El apóstrofo evita que Excel tome una nota del cliente como fórmula
+  const celda = v => `"${String(v).replace(/^[=+\-@]/, "'$&").replace(/"/g, '""')}"`;
+  const filas = [["Pedido", "Hora", "Mesa", "Estado", "Plato", "Cantidad", "Precio", "Subtotal", "Nota"]];
+  for (const p of [...pedidos].reverse()) for (const i of p.detalle)
+    filas.push([p.id, hora(p.creado), p.mesa, p.estado, i.nombre, i.cantidad, i.precio, (i.cantidad * i.precio).toFixed(2), i.nota]);
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob(["\ufeff" + filas.map(f => f.map(celda).join(",")).join("\n")], { type: "text/csv" }));
+  a.download = `reporte-${$("fecha").value}.csv`;
+  a.click();
 }
 
 async function marcar(id, cambios) {
@@ -82,7 +152,7 @@ async function marcar(id, cambios) {
 async function imprimirPendientes() {
   if (ocupado) return;
   ocupado = true;
-  for (const p of [...pedidos].reverse().filter(x => x.estado === "confirmado" && !x.impreso)) {
+  for (const p of (await pedidosDe(dia(new Date()))).reverse().filter(x => x.estado === "confirmado" && !x.impreso)) {
     // Primero lo reserva, para que dos PCs no impriman el mismo pedido
     const { data } = await db.from("pedidos").update({ impreso: true }).eq("id", p.id).eq("impreso", false).select();
     if (!data?.length) continue;
