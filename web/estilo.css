@@ -24,3 +24,17 @@ input{width:100%;padding:8px;border:1px solid #ccc;border-radius:8px;margin-top:
 .num .card{margin:0}.num b{font-size:1.4rem}
 select{padding:8px;border-radius:8px;font-size:1rem}
 [hidden]{display:none!important}
+main.ancho{max-width:1100px}
+nav{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:16px}
+nav button{background:#fff;color:#222;box-shadow:0 1px 3px #0002}
+nav button.activo{background:#7a1f1f;color:#fff}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;align-items:start;margin-bottom:12px}
+.grid .card{margin:0}
+.dos{display:grid;gap:16px;align-items:start}
+@media(min-width:800px){.dos{grid-template-columns:320px 1fr}}
+.mesa{border-top:10px solid #bbb}
+.mesa.sin{border-color:#c0392b;background:#fdecea}
+.mesa.ver{border-color:#e69500;background:#fff5df}
+.mesa.pag{border-color:#1e8e3e;background:#e6f6ea}
+.estado-mesa{font-size:1.2rem;font-weight:700}
+#qrpago{display:flex;justify-content:center;margin:10px 0}
