@@ -66,11 +66,13 @@ async function seguimiento() {
   // Redibuja solo si algo cambió, para no interrumpir los toques en la pantalla
   const firma = l => JSON.stringify(l.map(({ editable, ...p }) => p));
   const cambio = firma(data) !== firma(pedidos);
+  const antes = pedidos;
   pedidos = data;
   if (recien && vista !== "carta") abierto = recien.id;
   if (!cambio) return;
   if (vista === "pedidos") { if (!pedidos.length) vista = "carta"; pintar(); }
   if (!$("qrpago")) pintarModal();
+  revisarPagos(antes, data);
 }
 
 function pintar() {
@@ -112,6 +114,26 @@ function pintarModal() {
   const p = pedidos.find(x => x.id === abierto);
   if (p) modal(vale(p) + `<div class="fila"><button class="sec" onclick="nuevo()">Hacer otro pedido</button><button onclick="aceptar()">Aceptar</button></div>`);
 }
+// Cada pago se anuncia una sola vez, aunque se recargue la página
+const claveAvisados = "pagos_vistos_" + token;
+let avisados = [];
+try { avisados = JSON.parse(localStorage.getItem(claveAvisados)) || []; } catch {}
+
+function revisarPagos(antes, ahora) {
+  const pagados = ahora.filter(p => p.pago === "pagado");
+  // Si caja confirma y libera la mesa enseguida, el pedido deja de llegar
+  const liberados = antes.filter(a => a.estado === "confirmado" && a.pago !== "pagado" && !ahora.some(p => p.id === a.id));
+  const nuevos = [...pagados, ...liberados].filter(p => !avisados.includes(p.id));
+  if (!nuevos.length) return;
+  avisados.push(...nuevos.map(p => p.id));
+  try { localStorage.setItem(claveAvisados, JSON.stringify(avisados)); } catch {}
+  abierto = null;
+  modal(`<div class="centro"><div class="check">✓</div><h2>Pago verificado</h2>
+    <p>Recibimos tu pago de <b>${soles(nuevos.reduce((s, p) => s + Number(p.total), 0))}</b><br>${nuevos.map(p => "Pedido #" + p.id).join(", ")}</p>
+    <p>¡Gracias por tu visita!</p><button onclick="cerrar()">Aceptar</button></div>`);
+  navigator.vibrate?.(200);
+}
+
 function pagar() {
   const monto = porPagar().reduce((s, p) => s + Number(p.total), 0);
   abierto = null;
