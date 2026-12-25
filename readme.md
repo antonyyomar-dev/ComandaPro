@@ -1,6 +1,6 @@
 # Puesta en marcha
 
-Orden del SQL en un proyecto nuevo: `base-de-datos.sql`, autorizar al dueño (paso 4) y luego `actualizacion-2.sql`, `actualizacion-3.sql`, `actualizacion-4.sql` y `actualizacion-5.sql`. Cada uno se ejecuta una sola vez.
+Orden del SQL en un proyecto nuevo: `base-de-datos.sql`, autorizar al dueño (paso 4) y luego `actualizacion-2.sql`, `actualizacion-3.sql`, `actualizacion-4.sql`, `actualizacion-5.sql` y `actualizacion-6.sql`. Cada uno se ejecuta una sola vez.
 
 Roles: `admin` (todo), `mozo` (confirma y anula) y `cocina` (imprime). En la PC de cocina entra con el usuario de cocina.
 

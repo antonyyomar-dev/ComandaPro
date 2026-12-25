@@ -134,17 +134,23 @@ async function cargarMesas() {
     const suma = f => l.filter(f).reduce((s, p) => s + Number(p.total), 0);
     const porCobrar = suma(p => p.estado === "confirmado" && p.pago !== "pagado");
     const nuevos = l.filter(p => p.estado === "nuevo").length;
-    const avisado = l.some(p => p.pago === "por_verificar");
+    const avisos = l.filter(p => p.estado === "confirmado" && p.pago === "por_verificar");
+    const avisado = avisos.length > 0;
+    const yapes = [...new Set(avisos.filter(p => p.pago_metodo === "yape").map(p => p.pago_nombre))];
     let clase = "", texto = "Libre";
     if (l.length) {
-      if (avisado) [clase, texto] = ["ver", "Verificar pago"];
+      if (avisado) [clase, texto] = ["ver", yapes.length ? "Verificar Yape" : "Va a pagar en caja"];
       else if (porCobrar || nuevos) [clase, texto] = ["sin", "Sin pagar"];
       else [clase, texto] = ["pag", "✅ Pagado"];
     }
     return `<div class="card mesa ${clase}"><b>Mesa ${n}</b><div class="estado-mesa">${texto}</div>
       ${l.length ? `<p>Por cobrar: <b>${soles(porCobrar)}</b><br>Pagado: ${soles(suma(p => p.pago === "pagado"))}</p>` : ""}
       ${nuevos ? `<p>⚠️ ${nuevos} pedido(s) sin confirmar</p>` : ""}
-      ${porCobrar ? `<button onclick="cobrar(${n})">Confirmar pago</button>` : ""}
+      ${yapes.length ? `<p>📱 Yape de <b>${yapes.map(esc).join(", ")}</b></p>` : ""}
+      ${porCobrar ? `<p><small>Confirmar pago recibido:</small></p><div class="fila">
+        <button onclick="cobrar(${n},'yape')">Yape</button>
+        <button onclick="cobrar(${n},'efectivo')">Efectivo</button>
+        <button onclick="cobrar(${n},'tarjeta')">Tarjeta</button></div>` : ""}
       ${clase === "pag" ? `<button class="sec" onclick="liberar(${n})">Liberar mesa</button>` : ""}</div>`;
   }).join("");
 }
@@ -153,11 +159,11 @@ async function cambiarVarios(ids, cambios) {
   if (error) alert(error.message);
   await actualizar();
 }
-function cobrar(n) {
+function cobrar(n, metodo) {
   const l = activos.filter(p => p.mesa === n && p.estado === "confirmado" && p.pago !== "pagado");
   const monto = l.reduce((s, p) => s + Number(p.total), 0);
-  if (confirm(`¿Ya recibiste ${soles(monto)} de la mesa ${n}? Revisa el dinero o la app antes de aceptar.`))
-    cambiarVarios(l.map(p => p.id), { pago: "pagado" });
+  if (confirm(`¿Ya recibiste ${soles(monto)} de la mesa ${n} por ${metodo}? Revisa el dinero, el voucher o tu app antes de aceptar.`))
+    cambiarVarios(l.map(p => p.id), { pago: "pagado", pago_metodo: metodo });
 }
 function liberar(n) {
   if (confirm(`¿Liberar la mesa ${n} para nuevos clientes?`))
@@ -167,7 +173,7 @@ function liberar(n) {
 function pintarPedidos() {
   const ver = pedidos.filter(p => !$("filtro").value || p.estado === $("filtro").value);
   $("lista").innerHTML = ver.map(p => `<div class="card">
-    <div class="fila"><b>#${p.id} · Mesa ${p.mesa}</b><span>${hora(p.creado)} · ${p.estado}${p.pago === "pagado" ? " · 💰 pagado" : ""}${p.editado ? " · ✏️ editado" : ""}${p.impreso ? " · impreso" : ""}</span></div>
+    <div class="fila"><b>#${p.id} · Mesa ${p.mesa}</b><span>${hora(p.creado)} · ${p.estado}${p.pago === "pagado" ? ` · 💰 pagado (${p.pago_metodo || "sin dato"})` : ""}${p.editado ? " · ✏️ editado" : ""}${p.impreso ? " · impreso" : ""}</span></div>
     <ul>${p.detalle.map(i => `<li>${i.cantidad} × ${esc(i.nombre)}${i.nota ? ` <i>(${esc(i.nota)})</i>` : ""}</li>`).join("")}</ul>
     <div class="fila"><b>${rol === "cocina" ? "" : soles(p.total)}</b><div class="fila">
     ${p.estado === "nuevo" && rol !== "cocina" ? `<button class="sec" onclick="marcar(${p.id},{estado:'anulado'})">Anular</button>
@@ -187,7 +193,8 @@ function pintarReporte() {
   }
   const dato = (t, v) => `<div class="card">${t}<br><b>${v}</b></div>`;
   $("reporte").innerHTML = `<div class="num">
-    ${dato("Vendido", soles(monto))}${dato("Cobrado", soles(cobrado))}${dato("Por cobrar", soles(monto - cobrado))}${dato("Confirmados", ok.length)}
+    ${dato("Vendido", soles(monto))}${dato("Cobrado", soles(cobrado))}${dato("Por cobrar", soles(monto - cobrado))}
+    ${["yape", "efectivo", "tarjeta"].map(m => dato("Cobrado en " + m, soles(ok.filter(p => p.pago === "pagado" && p.pago_metodo === m).reduce((s, p) => s + Number(p.total), 0)))).join("")}${dato("Confirmados", ok.length)}
     ${dato("Promedio por pedido", soles(ok.length ? monto / ok.length : 0))}
     ${dato("Por confirmar", pedidos.filter(p => p.estado === "nuevo").length)}
     ${dato("Anulados", pedidos.filter(p => p.estado === "anulado").length)}</div>
@@ -198,9 +205,9 @@ function pintarReporte() {
 function descargar() {
   // El apóstrofo evita que Excel tome una nota del cliente como fórmula
   const celda = v => `"${String(v).replace(/^[=+\-@]/, "'$&").replace(/"/g, '""')}"`;
-  const filas = [["Pedido", "Hora", "Mesa", "Estado", "Pago", "Plato", "Cantidad", "Precio", "Subtotal", "Nota"]];
+  const filas = [["Pedido", "Hora", "Mesa", "Estado", "Pago", "Método", "Plato", "Cantidad", "Precio", "Subtotal", "Nota"]];
   for (const p of [...pedidos].reverse()) for (const i of p.detalle)
-    filas.push([p.id, hora(p.creado), p.mesa, p.estado, p.pago, i.nombre, i.cantidad, i.precio, (i.cantidad * i.precio).toFixed(2), i.nota]);
+    filas.push([p.id, hora(p.creado), p.mesa, p.estado, p.pago, p.pago_metodo || "", i.nombre, i.cantidad, i.precio, (i.cantidad * i.precio).toFixed(2), i.nota]);
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob(["\ufeff" + filas.map(f => f.map(celda).join(",")).join("\n")], { type: "text/csv" }));
   a.download = `reporte-${$("fecha").value}.csv`;

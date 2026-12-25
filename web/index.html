@@ -12,7 +12,18 @@
 // DATOS DE PAGO SIMULADOS: cambiar por los reales cuando se vaya a cobrar de verdad
 const PAGO = { demo: true, telefono: "999 999 999", titular: "Restaurante (demo)" };
 const pagos = { pendiente: "Pago pendiente", por_verificar: "🕒 Pago en verificación", pagado: "✅ Pagado" };
-const porPagar = () => pedidos.filter(p => p.estado === "confirmado" && p.pago === "pendiente");
+const porPagar = () => pedidos.filter(p => p.estado === "confirmado" && p.pago !== "pagado");
+
+// Contador de edición: cada pedido tiene una hora límite y se redibuja solo el número
+const limites = {};
+const quedan = id => Math.max(0, Math.ceil(((limites[id] || 0) - Date.now()) / 1000));
+const reloj = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+setInterval(() => {
+  for (const b of document.querySelectorAll("[data-editar]")) {
+    const s = quedan(+b.dataset.editar);
+    if (!s) b.remove(); else b.textContent = `✏️ Editar pedido (${reloj(s)})`;
+  }
+}, 250);
 const token = new URLSearchParams(location.search).get("t");
 const claveIds = "mis_pedidos_" + token;
 let platos = [], pedidos = [], carrito = {}, misIds = [];
@@ -27,7 +38,7 @@ function vale(p) {
   const tiempo = p.estado !== "confirmado" ? "" : p.restante > 0 ? `<p>Llega en aprox. <b>${p.restante} min</b></p>` : "<p>Debe estar por llegar</p>";
   return `<b>${titulos[p.estado]}</b><br>Pedido #${p.id}<hr>${lineas(p.items || [])}<hr>
     <div class="fila"><b>Total</b><b>${soles(p.total)}</b></div>${tiempo}${p.estado === "confirmado" ? `<p>${pagos[p.pago]}</p>` : ""}
-    ${p.editable > 0 ? `<p><button class="sec" onclick="editar(${p.id})">Editar pedido (${p.editable} s)</button></p>` : ""}`;
+    ${quedan(p.id) ? `<p><button class="sec" data-editar="${p.id}" onclick="editar(${p.id})">✏️ Editar pedido (${reloj(quedan(p.id))})</button></p>` : ""}`;
 }
 
 async function cargar() {
@@ -48,17 +59,25 @@ async function seguimiento() {
   const { data, error } = await db.rpc("estado_pedidos", { p_token: token, p_ids: misIds });
   if (error) return;
   const recien = data.find(p => p.estado === "confirmado" && pedidos.some(a => a.id === p.id && a.estado === "nuevo"));
+  for (const p of data) {
+    if (p.editable > 0) limites[p.id] ??= Date.now() + p.editable * 1000;
+    else delete limites[p.id];
+  }
+  // Redibuja solo si algo cambió, para no interrumpir los toques en la pantalla
+  const firma = l => JSON.stringify(l.map(({ editable, ...p }) => p));
+  const cambio = firma(data) !== firma(pedidos);
   pedidos = data;
   if (recien && vista !== "carta") abierto = recien.id;
+  if (!cambio) return;
   if (vista === "pedidos") { if (!pedidos.length) vista = "carta"; pintar(); }
-  pintarModal();
+  if (!$("qrpago")) pintarModal();
 }
 
 function pintar() {
   if (vista === "pedidos") {
     $("app").innerHTML = (pedidos.map(p => `<div class="card">${vale(p)}</div>`).join("")) +
       `<div class="fila"><button class="sec" onclick="nuevo()">Hacer otro pedido</button>
-      ${porPagar().length ? `<button onclick="pagar()">💳 Datos de pago</button>` : ""}</div>`;
+      ${porPagar().length ? `<button onclick="pagar()">💳 Pagar mi pedido</button>` : ""}</div>`;
     return;
   }
   let h = aviso ? `<div class="card">${esc(aviso)}</div>` : "", cat = "";
@@ -94,21 +113,28 @@ function pintarModal() {
   if (p) modal(vale(p) + `<div class="fila"><button class="sec" onclick="nuevo()">Hacer otro pedido</button><button onclick="aceptar()">Aceptar</button></div>`);
 }
 function pagar() {
-  const l = porPagar(), monto = l.reduce((s, p) => s + Number(p.total), 0);
+  const monto = porPagar().reduce((s, p) => s + Number(p.total), 0);
   abierto = null;
-  modal(`<b>Datos de pago</b>${PAGO.demo ? "<p>⚠️ Simulación: no transfieras dinero.</p>" : ""}<div id="qrpago"></div>
-    <p>Teléfono: <b>${esc(PAGO.telefono)}</b><br>Titular: ${esc(PAGO.titular)}<br>Monto: <b>${soles(monto)}</b></p>
-    <p><small>Si pagas en efectivo, avisa al mozo.</small></p>
-    <div class="fila"><button class="sec" onclick="cerrar()">Cerrar</button>
-    <button id="yapague" onclick="avisar([${l.map(p => p.id)}])">Ya pagué</button></div>`);
-  if (window.QRCode) new QRCode($("qrpago"), { text: (PAGO.demo ? "PAGO SIMULADO " : "") + PAGO.telefono + " " + soles(monto), width: 160, height: 160 });
+  modal(`<b>Pagar ${soles(monto)}</b>${PAGO.demo ? "<p>⚠️ Simulación: no transfieras dinero.</p>" : ""}
+    <p><b>1.</b> Yapea a <b>${esc(PAGO.telefono)}</b><br>${esc(PAGO.titular)}</p><div id="qrpago"></div>
+    <p><b>2.</b> Escribe el nombre que sale en tu Yape</p>
+    <input id="quien" maxlength="40" placeholder="Ej. Juan Pérez">
+    <p><button id="yapague" onclick="avisar('yape')">Ya yapeé</button></p><hr>
+    <p><button class="sec" onclick="avisar('caja')">💵 Pagaré en caja (efectivo o tarjeta)</button></p>
+    <button class="sec" onclick="cerrar()">Cerrar</button>`);
+  if (window.QRCode) new QRCode($("qrpago"), { text: (PAGO.demo ? "PAGO SIMULADO " : "") + PAGO.telefono + " " + soles(monto), width: 150, height: 150 });
 }
-async function avisar(ids) {
-  $("yapague").disabled = true;
-  const { error } = await db.rpc("avisar_pago", { p_token: token, p_ids: ids });
+async function avisar(metodo) {
+  const nombre = $("quien").value.trim();
+  if (metodo === "yape" && !nombre) { $("quien").focus(); $("quien").placeholder = "Escribe tu nombre para ubicar tu pago"; return; }
+  const ids = porPagar().map(p => p.id);
+  const { error } = await db.rpc("avisar_pago", { p_token: token, p_ids: ids, p_metodo: metodo, p_nombre: nombre });
   cerrar();
   if (error) return alert("No se pudo avisar. Llama al mozo.");
   await seguimiento();
+  modal(`<b>${metodo === "yape" ? "🕒 Estamos verificando tu pago" : "💵 Te esperamos en caja"}</b>
+    <p>${metodo === "yape" ? "Caja lo revisará y aquí verás cuando quede confirmado." : "Indica tu número de mesa al pagar."}</p>
+    <button onclick="cerrar()">Aceptar</button>`);
 }
 function aceptar() { cerrar(); vista = "pedidos"; pintar(); }
 function nuevo() { cerrar(); carrito = {}; editando = null; aviso = ""; vista = "carta"; pintar(); scrollTo(0, 0); }
